@@ -353,8 +353,8 @@ class MonitorWindow(QMainWindow):
         #x,y position of the mouse in range (0,1)
         newxlims=[xdata - xdata*scale_factor, xdata + (1-xdata)*scale_factor]
         newylims=[ydata - ydata*scale_factor, ydata + (1-ydata)*scale_factor]
-        new_xlim0,new_ylim0 = tranSclA2D(tranA2D((newxlims[0],newxlims[0])))
-        new_xlim1,new_ylim1 = tranSclA2D(tranA2D((newylims[1],newylims[1])))
+        new_xlim0,new_ylim0 = tranSclA2D(tranA2D((newxlims[0],newylims[0])))
+        new_xlim1,new_ylim1 = tranSclA2D(tranA2D((newxlims[1],newylims[1])))
 
         if axis in ['x','both']:
             axes.set_xlim(new_xlim0, new_xlim1)

@@ -1849,8 +1849,8 @@ class LineCutWindow(QtWidgets.QWidget):
         xa,ya = tranP2A((x,y))
         newxlims=[xa - xa*scale_factor, xa + (1-xa)*scale_factor]
         newylims=[ya - ya*scale_factor, ya + (1-ya)*scale_factor]
-        new_xlim0,new_ylim0 = tranSclA2D(tranA2D((newxlims[0],newxlims[0])))
-        new_xlim1,new_ylim1 = tranSclA2D(tranA2D((newylims[1],newylims[1])))
+        new_xlim0,new_ylim0 = tranSclA2D(tranA2D((newxlims[0],newylims[0])))
+        new_xlim1,new_ylim1 = tranSclA2D(tranA2D((newxlims[1],newylims[1])))
         if axis=='x':
             self.axes.set_xlim([new_xlim0, new_xlim1])
         elif axis=='y':
