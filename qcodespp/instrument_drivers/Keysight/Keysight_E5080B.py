@@ -7,6 +7,20 @@ from qcodes.instrument import VisaInstrument, InstrumentChannel
 from qcodes.parameters import Parameter, MultiParameter, create_on_off_val_mapping
 from qcodes.validators import Enum, Numbers
 
+
+def _unquote(response: str) -> str:
+    """Strip whitespace and one pair of enclosing quotes from an instrument response."""
+    response = response.strip()
+    if len(response) >= 2 and response[0] == response[-1] and response[0] in "\"'":
+        response = response[1:-1]
+    return response.strip()
+
+
+def _parse_string_list(response: str) -> list[str]:
+    """Parse a comma-separated list returned by the instrument, e.g. '"85052D, 85033D"'."""
+    items = (_unquote(item) for item in _unquote(response).split(","))
+    return [item for item in items if item]
+
 class E5080B_SNP(MultiParameter):
     '''
     Returns all S-parameters for both ports, and the frequencies.
@@ -30,7 +44,7 @@ class E5080B_SNP(MultiParameter):
         self.labels = ["Frequency"]
         param_type=self.parent.ask("MMEM:STOR:TRAC:FORM:SNP?")
         if param_type == 'AUTO':
-            self.parent.snp_format('DB')
+            self.parent.write("MMEM:STOR:TRAC:FORM:SNP DB")  # snp_format may not exist yet: snp is created first
             param_type='DB'
             print(f"{self.parent.name}.snp_format was set to AUTO, which is incompatible with this driver. It has been set to DB.")
         if param_type == 'RI':
@@ -122,6 +136,18 @@ class Keysight_E5080B(VisaInstrument):
     Qcodes driver for the Keysight E5080B Vector Network Analyzer, assuming 2 ports only.
 
     Note: this driver assumes only one channel used and is thus effectively a driver for channel 1.
+
+    Calibration (guided, e.g. SOLT with a mechanical cal kit):
+        1. Set cal_connector_port1/2 and cal_kit_port1/2 (see connector_catalog() and
+           cal_kit_catalog()), and optionally cal_method, e.g. "SOLT". Then call init_cal(),
+           which returns the number of steps.
+        2. For each step, connect the standard given by cal_step_description(step), then
+           call coll_cal_data(step).
+        3. save_cal() applies the calibration to the channel.
+
+        A Cal Set stored on the analyzer (see cal_set_catalog()) is applied with cal_set(name).
+        Calibration files are loaded with load_cal_file(), and cal kit files (.ckt) with
+        import_cal_kit().
     """
 
     def __init__(self, name: str, address: str, **kwargs: Any) -> None:
@@ -415,6 +441,78 @@ class Keysight_E5080B(VisaInstrument):
 
         """Status Operation"""
 
+        """CALIBRATION"""
+        # Turns error correction ON or OFF for the channel.
+        self.cal_status: Parameter = self.add_parameter(
+            "cal_status",
+            label="Calibration Status",
+            get_cmd="SENS:CORR:STAT?",
+            set_cmd="SENS:CORR:STAT {}",
+            val_mapping=create_on_off_val_mapping(on_val=1, off_val=0),
+        )
+        """Parameter cal_status"""
+
+        # Applies a Cal Set stored on the analyzer to the channel, together with the stimulus settings it was measured with.
+        # Returns "No Cal Set selected" if none is applied.
+        self.cal_set: Parameter = self.add_parameter(
+            "cal_set",
+            label="Cal Set",
+            get_cmd="SENS:CORR:CSET:ACT? NAME",
+            get_parser=_unquote,
+            set_cmd='SENS:CORR:CSET:ACT "{}",1',
+        )
+        """Parameter cal_set"""
+
+        # Guided calibration: connector type of the DUT at each port, e.g. "APC 3.5 female", or "Not used". Case-sensitive.
+        self.cal_connector_port1: Parameter = self.add_parameter(
+            "cal_connector_port1",
+            label="Calibration Connector Port 1",
+            get_cmd="SENS:CORR:COLL:GUID:CONN:PORT1?",
+            get_parser=_unquote,
+            set_cmd='SENS:CORR:COLL:GUID:CONN:PORT1 "{}"',
+        )
+        """Parameter cal_connector_port1"""
+
+        self.cal_connector_port2: Parameter = self.add_parameter(
+            "cal_connector_port2",
+            label="Calibration Connector Port 2",
+            get_cmd="SENS:CORR:COLL:GUID:CONN:PORT2?",
+            get_parser=_unquote,
+            set_cmd='SENS:CORR:COLL:GUID:CONN:PORT2 "{}"',
+        )
+        """Parameter cal_connector_port2"""
+
+        # Guided calibration: cal kit used at each port, e.g. "85052D". Set the port's connector first. Case-sensitive.
+        self.cal_kit_port1: Parameter = self.add_parameter(
+            "cal_kit_port1",
+            label="Calibration Kit Port 1",
+            get_cmd="SENS:CORR:COLL:GUID:CKIT:PORT1?",
+            get_parser=_unquote,
+            set_cmd='SENS:CORR:COLL:GUID:CKIT:PORT1 "{}"',
+        )
+        """Parameter cal_kit_port1"""
+
+        self.cal_kit_port2: Parameter = self.add_parameter(
+            "cal_kit_port2",
+            label="Calibration Kit Port 2",
+            get_cmd="SENS:CORR:COLL:GUID:CKIT:PORT2?",
+            get_parser=_unquote,
+            set_cmd='SENS:CORR:COLL:GUID:CKIT:PORT2 "{}"',
+        )
+        """Parameter cal_kit_port2"""
+
+        # Guided calibration: method for ports 1 and 2. Set it after the connectors and cal kits.
+        # If not set, the analyzer chooses the most accurate method for the cal kits.
+        self.cal_method: Parameter = self.add_parameter(
+            "cal_method",
+            label="Calibration Method",
+            get_cmd="SENS:CORR:COLL:GUID:PATH:CMET? 1,2",
+            get_parser=lambda response: _unquote(response).split(",")[0].strip(),
+            set_cmd='SENS:CORR:COLL:GUID:PATH:CMET 1,2,"{}"',
+            vals=Enum("SOLT", "TRL", "QSOLT1", "QSOLT2", "EnhResp1", "EnhResp2", "TransResp1", "TransResp2"),
+        )
+        """Parameter cal_method"""
+
         # Clear averages
         # Clears and restarts averaging of the measurement data. Does NOT apply to point averaging.
         self.add_function("clear_averages", call_cmd="SENS:AVER:CLE")
@@ -458,3 +556,68 @@ class Keysight_E5080B(VisaInstrument):
         self.format_data("ASCii,0")  # recommended to avoid binary data parsing errors
         raw= np.array(self.ask("CALC:MEAS:DATA:SDAT?").split(','), dtype=float)
         return [raw[::2],raw[1::2]]
+
+    """CALIBRATION"""
+
+    def connector_catalog(self) -> list[str]:
+        """Connector types that can be used for cal_connector_port1/2."""
+        return _parse_string_list(self.ask("SENS:CORR:COLL:GUID:CONN:CAT?"))
+
+    def cal_kit_catalog(self, connector: str) -> list[str]:
+        """Cal kits available for a connector type, for cal_kit_port1/2."""
+        return _parse_string_list(self.ask(f'SENS:CORR:COLL:GUID:CKIT:CAT? "{connector}"'))
+
+    def cal_set_catalog(self) -> list[str]:
+        """Names of the Cal Sets stored on the analyzer, which can be applied with cal_set(name)."""
+        return _parse_string_list(self.ask("CSET:CAT?"))
+
+    def import_cal_kit(self, path: str) -> None:
+        """Add a cal kit file (.ckt) on the analyzer, e.g. r"D:\\MyKit.ckt", to the analyzer's cal kits."""
+        self.write(f'SENS:CORR:CKIT:IMP "{path}"')
+
+    def load_cal_file(self, path: str) -> None:
+        """
+        Load a calibration file on the analyzer, e.g. r"D:\\cal_4K.csa".
+
+        .csa and .cst files recall the instrument state along with its calibration; call
+        refresh_traces() afterwards. .cal files only add their Cal Set to the analyzer; apply
+        it with cal_set(name).
+        """
+        self.write(f'MMEM:LOAD "{path}"')
+
+    def init_cal(self) -> int:
+        """
+        Initiate a guided calibration using cal_connector_port1/2, cal_kit_port1/2 and cal_method.
+
+        Returns:
+            The number of calibration steps.
+        """
+        self.write("SENS:CORR:COLL:GUID:INIT")
+        return int(self.ask("SENS:CORR:COLL:GUID:STEP?"))
+
+    def cal_step_description(self, step: int) -> str:
+        """Which standard to connect, and where, for a calibration step (numbered from 1)."""
+        return _unquote(self.ask(f"SENS:CORR:COLL:GUID:DESC? {step}"))
+
+    def coll_cal_data(self, step: int) -> None:
+        """
+        Measure the standard for a calibration step (numbered from 1), and wait until it is done.
+        The measurement must finish within the VISA timeout (the timeout parameter).
+
+        Steps can be measured in any order, and repeated, until save_cal().
+        """
+        self.write(f"SENS:CORR:COLL:GUID:ACQ STAN{step}")
+        self.ask("*OPC?")
+
+    def save_cal(self, cal_set: str = "CH1_CALREG") -> None:
+        """
+        Compute the calibration from the measured standards, save it, and apply it to the channel.
+
+        Args:
+            cal_set: Cal Set to save the calibration to. By default the channel's Cal Register,
+                which the next calibration overwrites. Give a name to keep the calibration as a
+                User Cal Set that can be applied again later with cal_set(name); it replaces any
+                Cal Set of the same name, and the Cal Register is also updated.
+        """
+        # A plain SAVE writes to the Cal Set last used on the channel, which can be someone's saved Cal Set.
+        self.write(f'SENS:CORR:COLL:GUID:SAVE:CSET "{cal_set}"')
