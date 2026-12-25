@@ -81,6 +81,7 @@ def loop1d(sweep_parameter,
                 sweep_type='linear',
                 device_info='', instrument_info='',
                 measure=None,
+                print_info=True,
                 plot=None,
                 run=False):
     
@@ -138,7 +139,8 @@ def loop1d(sweep_parameter,
     if plot:
         pp=live_plot(data,plot)
     
-    print(data,'\n'+loop.time_estimate())
+    if print_info:
+        print(data,'\n'+loop.time_estimate())
 
     if run:
         loop.run()
@@ -155,6 +157,7 @@ def loop2d(sweep_parameter,
                 step_action=None,
                 device_info='', instrument_info='',
                 measure=None,
+                print_info=True,
                 plot=None,
                 run=False):
     
@@ -233,7 +236,8 @@ def loop2d(sweep_parameter,
     if plot:
         pp=live_plot(data,plot)
 
-    print(data,'\n'+loop2d.time_estimate())
+    if print_info:
+        print(data,'\n'+loop2d.time_estimate())
 
     if run:
         loop2d.run()
@@ -252,6 +256,7 @@ def loop2dUD(sweep_parameter,
                 device_info='', instrument_info='', 
                 measure=None,
                 plot=None,
+                print_info=True,
                 run=False):
     
     """
@@ -336,7 +341,8 @@ def loop2dUD(sweep_parameter,
     if plot:
         pp=live_plot(data,plot)
 
-    print(data,'\n'+loop2d.time_estimate())
+    if print_info:
+        print(data,'\n'+loop2d.time_estimate())
 
     if run:
         loop2d.run()
