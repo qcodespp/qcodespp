@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import threading
 import os
 
@@ -173,7 +174,8 @@ class Plot():
     def new_client(self, name=None):
         this_dir, this_filename = os.path.split(__file__)
         client = os.path.join(this_dir, 'RemotePlotClient.py')
-        args = ['python',
+        # Not a bare 'python': from a venv on Windows that finds the base interpreter, which lacks the venv's packages.
+        args = [sys.executable,
                 client,
                 self.topic,
                 str(self.port),
